@@ -143,8 +143,8 @@ async fn handle_client(
                 .await?;
 
             stream.flush().await?;
-
-            continue;
+            cleanup_connection(&db, &mut state).await;
+            return Ok(());
         }
 
         if header[4] != 1 {
@@ -173,8 +173,8 @@ async fn handle_client(
                 .await?;
 
             stream.flush().await?;
-
-            continue;
+            cleanup_connection(&db, &mut state).await;
+            return Ok(());
         }
 
         let payload_len = u32::from_be_bytes([
@@ -399,6 +399,13 @@ async fn handle_message(
             player_id,
             token,
         } => {
+            if state.user_id.is_some() {
+                return ServerMessage::Error {
+                    code: 1021,
+                    message: "already_authenticated".to_string(),
+                };
+            }
+
             if player_id.trim().is_empty() || token.trim().is_empty() {
                 return ServerMessage::Error {
                     code: 1014,
@@ -601,27 +608,33 @@ async fn handle_message(
                 };
             };
 
-            let lobby =
-                sqlx::query_as::<_, (String, i32)>(
-                    r#"
-                    SELECT name, max_players
-                    FROM lobbies
-                    WHERE lobby_id = ?
-                    "#,
-                )
-                .bind(&session_id)
-                .fetch_optional(db)
-                .await;
-
-            let Some((_name, max_players)) =
-                lobby.ok().flatten()
-            else {
+            if state.session_id.as_deref().is_some_and(|current| current != session_id) {
                 return ServerMessage::Error {
-                    code: 1006,
-                    message:
-                        "session_not_found"
-                            .to_string(),
+                    code: 1015,
+                    message: "already_in_session".to_string(),
                 };
+            }
+
+            let lobby = sqlx::query_as::<_, (String, i32, i64)>(
+                "SELECT name, max_players, started FROM lobbies WHERE lobby_id = ?",
+            )
+            .bind(&session_id)
+            .fetch_optional(db)
+            .await;
+
+            let (_name, max_players, started) = match lobby {
+                Ok(Some(lobby)) => lobby,
+                Ok(None) => return ServerMessage::Error {
+                    code: 1006,
+                    message: "session_not_found".to_string(),
+                },
+                Err(error) => {
+                    eprintln!("Failed to load TCP lobby: {error}");
+                    return ServerMessage::Error {
+                        code: 1008,
+                        message: "session_join_failed".to_string(),
+                    };
+                }
             };
 
             let already_joined: bool = match sqlx::query_scalar::<_, i64>(
@@ -649,18 +662,35 @@ async fn handle_message(
                     INSERT INTO lobby_players (lobby_id, user_id, ready)
                     SELECT ?, ?, 0
                     WHERE (SELECT COUNT(*) FROM lobby_players WHERE lobby_id = ?) < ?
+                      AND EXISTS (SELECT 1 FROM lobbies WHERE lobby_id = ? AND started = 0)
                     "#,
                 )
                 .bind(&session_id)
                 .bind(&user_id)
                 .bind(&session_id)
                 .bind(max_players)
+                .bind(&session_id)
                 .execute(db)
                 .await;
 
                 match inserted {
                     Ok(result) if result.rows_affected() > 0 => {}
                     Ok(_) => {
+                        let current_started: Option<i64> = sqlx::query_scalar(
+                            "SELECT started FROM lobbies WHERE lobby_id = ?",
+                        )
+                        .bind(&session_id)
+                        .fetch_optional(db)
+                        .await
+                        .unwrap_or(None);
+
+                        if current_started.unwrap_or(0) != 0 {
+                            return ServerMessage::Error {
+                                code: 1022,
+                                message: "session_already_started".to_string(),
+                            };
+                        }
+
                         return ServerMessage::Error {
                             code: 1007,
                             message: "session_full".to_string(),
@@ -691,13 +721,9 @@ async fn handle_message(
                 .await
                 .unwrap_or(None);
 
-            state.session_id =
-                Some(session_id.clone());
-
-            state.ready =
-                existing_ready.unwrap_or(0) != 0;
-
-            state.started = false;
+            state.session_id = Some(session_id.clone());
+            state.ready = existing_ready.unwrap_or(0) != 0;
+            state.started = started != 0;
 
             match load_session(
                 db,
@@ -867,30 +893,22 @@ async fn handle_message(
                 };
             };
 
-            if state.started {
-                return ServerMessage::Error {
-                    code: 1011,
-                    message:
-                        "session_already_started"
-                            .to_string(),
-                };
-            }
-
             let result = sqlx::query(
                 r#"
                 UPDATE lobby_players
                 SET ready = ?
                 WHERE lobby_id = ?
-                AND user_id = ?
+                  AND user_id = ?
+                  AND EXISTS (
+                      SELECT 1 FROM lobbies
+                      WHERE lobby_id = ? AND started = 0
+                  )
                 "#,
             )
-            .bind(if ready {
-                1i64
-            } else {
-                0i64
-            })
+            .bind(if ready { 1i64 } else { 0i64 })
             .bind(&session_id)
             .bind(&user_id)
+            .bind(&session_id)
             .execute(db)
             .await;
 
@@ -907,11 +925,24 @@ async fn handle_message(
                 }
 
                 Ok(_) => {
-                    ServerMessage::Error {
-                        code: 1016,
-                        message:
-                            "player_not_in_session"
-                                .to_string(),
+                    let started: Option<i64> = sqlx::query_scalar(
+                        "SELECT started FROM lobbies WHERE lobby_id = ?",
+                    )
+                    .bind(&session_id)
+                    .fetch_optional(db)
+                    .await
+                    .unwrap_or(None);
+
+                    if started.unwrap_or(0) != 0 {
+                        ServerMessage::Error {
+                            code: 1011,
+                            message: "session_already_started".to_string(),
+                        }
+                    } else {
+                        ServerMessage::Error {
+                            code: 1016,
+                            message: "player_not_in_session".to_string(),
+                        }
                     }
                 }
 
@@ -953,87 +984,95 @@ async fn handle_message(
                 };
             };
 
-            let host =
-                sqlx::query_scalar::<_, String>(
-                    r#"
-                    SELECT host_user_id
-                    FROM lobbies
-                    WHERE lobby_id = ?
-                    "#,
-                )
-                .bind(&session_id)
-                .fetch_optional(db)
-                .await;
+            let started = sqlx::query(
+                r#"
+                UPDATE lobbies
+                SET started = 1
+                WHERE lobby_id = ?
+                  AND host_user_id = ?
+                  AND started = 0
+                  AND EXISTS (
+                      SELECT 1 FROM lobby_players
+                      WHERE lobby_id = ? AND user_id = ?
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1 FROM lobby_players
+                      WHERE lobby_id = ? AND ready = 0
+                  )
+                "#
+            )
+            .bind(&session_id)
+            .bind(&user_id)
+            .bind(&session_id)
+            .bind(&user_id)
+            .bind(&session_id)
+            .execute(db)
+            .await;
 
-            let Some(host_user_id) =
-                host.ok().flatten()
-            else {
-                return ServerMessage::Error {
-                    code: 1006,
-                    message:
-                        "session_not_found"
-                            .to_string(),
-                };
-            };
+            match started {
+                Ok(result) if result.rows_affected() > 0 => {
+                    state.started = true;
+                    ServerMessage::SessionStarted { session_id }
+                }
+                Ok(_) => {
+                    let lobby = sqlx::query_as::<_, (String, i64)>(
+                        "SELECT host_user_id, started FROM lobbies WHERE lobby_id = ?",
+                    )
+                    .bind(&session_id)
+                    .fetch_optional(db)
+                    .await;
 
-            if host_user_id != user_id {
-                return ServerMessage::Error {
-                    code: 1012,
-                    message:
-                        "host_required"
-                            .to_string(),
-                };
-            }
+                    match lobby {
+                        Ok(None) => ServerMessage::Error {
+                            code: 1006,
+                            message: "session_not_found".to_string(),
+                        },
+                        Ok(Some((_, value))) if value != 0 => ServerMessage::Error {
+                            code: 1011,
+                            message: "session_already_started".to_string(),
+                        },
+                        Ok(Some((host, _))) if host != user_id => ServerMessage::Error {
+                            code: 1012,
+                            message: "host_required".to_string(),
+                        },
+                        Ok(Some(_)) => {
+                            let member: i64 = sqlx::query_scalar(
+                                "SELECT COUNT(*) FROM lobby_players WHERE lobby_id = ? AND user_id = ?",
+                            )
+                            .bind(&session_id)
+                            .bind(&user_id)
+                            .fetch_one(db)
+                            .await
+                            .unwrap_or(0);
 
-            let players: i64 =
-                sqlx::query_scalar(
-                    r#"
-                    SELECT COUNT(*)
-                    FROM lobby_players
-                    WHERE lobby_id = ?
-                    "#,
-                )
-                .bind(&session_id)
-                .fetch_one(db)
-                .await
-                .unwrap_or(0);
-
-            if players == 0 {
-                return ServerMessage::Error {
-                    code: 1013,
-                    message:
-                        "session_empty"
-                            .to_string(),
-                };
-            }
-
-            let not_ready_players: i64 =
-                sqlx::query_scalar(
-                    r#"
-                    SELECT COUNT(*)
-                    FROM lobby_players
-                    WHERE lobby_id = ?
-                    AND ready = 0
-                    "#,
-                )
-                .bind(&session_id)
-                .fetch_one(db)
-                .await
-                .unwrap_or(0);
-
-            if not_ready_players > 0 {
-                return ServerMessage::Error {
-                    code: 1018,
-                    message:
-                        "players_not_ready"
-                            .to_string(),
-                };
-            }
-
-            state.started = true;
-
-            ServerMessage::SessionStarted {
-                session_id,
+                            if member == 0 {
+                                ServerMessage::Error {
+                                    code: 1016,
+                                    message: "player_not_in_session".to_string(),
+                                }
+                            } else {
+                                ServerMessage::Error {
+                                    code: 1018,
+                                    message: "players_not_ready".to_string(),
+                                }
+                            }
+                        }
+                        Err(error) => {
+                            eprintln!("Failed to inspect TCP lobby start state: {error}");
+                            ServerMessage::Error {
+                                code: 1017,
+                                message: "session_start_failed".to_string(),
+                            }
+                        }
+                    }
+                }
+                Err(error) => {
+                    eprintln!("Failed to start TCP lobby: {error}");
+                    ServerMessage::Error {
+                        code: 1017,
+                        message: "session_start_failed".to_string(),
+                    }
+                }
             }
         }
     }
@@ -1043,19 +1082,14 @@ async fn load_session(
     db: &SqlitePool,
     session_id: &str,
 ) -> Result<Session, sqlx::Error> {
-    let exists: Option<(String,)> =
-        sqlx::query_as(
-            r#"
-            SELECT lobby_id
-            FROM lobbies
-            WHERE lobby_id = ?
-            "#,
-        )
-        .bind(session_id)
-        .fetch_optional(db)
-        .await?;
+    let started: Option<i64> = sqlx::query_scalar(
+        "SELECT started FROM lobbies WHERE lobby_id = ?",
+    )
+    .bind(session_id)
+    .fetch_optional(db)
+    .await?;
 
-    if exists.is_none() {
+    let Some(started) = started else {
         return Err(
             sqlx::Error::RowNotFound
         );
@@ -1091,6 +1125,6 @@ async fn load_session(
     Ok(Session {
         id: session_id.to_string(),
         players,
-        started: false,
+        started: started != 0,
     })
 }
