@@ -36,7 +36,14 @@ Write-Host "Building and starting Friday locally. First build may take a few min
 Write-Host "Keep this window open while the server is running. Press Ctrl+C to stop." -ForegroundColor Yellow
 Write-Host ""
 
-cargo run --release --bin ccl-server
+$localExe = Join-Path (Get-Location) "target\release\ccl-server.exe"
+if (Test-Path $localExe) {
+    Write-Host "Starting packaged Windows executable..." -ForegroundColor Green
+    & $localExe
+} else {
+    Write-Host "No packaged executable found; building with Cargo..." -ForegroundColor Yellow
+    cargo run --release --bin ccl-server
+}
 $exitCode = $LASTEXITCODE
 
 if ($exitCode -ne 0) {
