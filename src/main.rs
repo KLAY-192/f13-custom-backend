@@ -85,15 +85,15 @@ struct LoginResponse {
 
 #[tokio::main]
 async fn main() {
-    let host = env::var("HOST").unwrap_or_else(|_| "0.0.0.0".to_string());
+    let host = env::var("HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
 
     let port = env::var("PORT").unwrap_or_else(|_| "8080".to_string());
 
     let public_url = env::var("PUBLIC_URL")
-        .unwrap_or_else(|_| "https://f13-custom-backend-production.up.railway.app".to_string());
+        .unwrap_or_else(|_| "http://127.0.0.1:8080".to_string());
 
     let database_url =
-        env::var("DATABASE_URL").unwrap_or_else(|_| "sqlite:///tmp/f13.db".to_string());
+        env::var("DATABASE_URL").unwrap_or_else(|_| "sqlite://./data/f13.db".to_string());
 
     println!("========================================");
     println!("KLAY Friday the 13th Private Server");
@@ -101,7 +101,8 @@ async fn main() {
     println!("========================================");
     println!("Host: {host}");
     println!("Port: {port}");
-    println!("Server URL: {public_url}");
+    println!("Local API URL: {public_url}");
+    println!("Mode: local-only (loopback; not exposed to the internet)");
     println!("Database: {database_url}");
     println!("========================================");
 
@@ -267,7 +268,7 @@ async fn main() {
         public_url: public_url.clone(),
     };
 
-    let tcp_host = env::var("TCP_HOST").unwrap_or_else(|_| "0.0.0.0".to_string());
+    let tcp_host = env::var("TCP_HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
 
     let tcp_port = env::var("TCP_PORT").unwrap_or_else(|_| "9000".to_string());
 
