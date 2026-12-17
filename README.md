@@ -18,16 +18,20 @@ The `/api/v1/auth/psn` and `/api/v1/protocol` endpoints intentionally return HTT
 
 ### Requirements
 - Windows 10 or Windows 11, 64-bit.
-- Rust toolchain (includes Cargo): https://rustup.rs/
-- Internet access for the first Cargo dependency download/build only. After dependencies are downloaded, the backend itself runs locally.
+- For the ready-to-run Windows package: no Rust installation is required.
+- For building from source: Rust toolchain (includes Cargo), available at https://rustup.rs/
 
-### One-click start
-1. Download this repository using **Code → Download ZIP**.
-2. Extract the ZIP to a normal folder, for example `C:\\Friday-Local`.
-3. Install Rust if it is not already installed, then reopen Windows.
-4. Double-click `START-FRIDAY.bat`.
+### One-click start (ready-to-run package)
+1. Open the repository's **Actions** tab.
+2. Open the latest successful **Rust CI** run.
+3. Download the `Friday-Local-Windows` artifact.
+4. Extract it to a normal folder, for example `C:\\Friday-Local`.
+5. Double-click `START-FRIDAY.bat`.
 
-The first launch compiles the project and may take a few minutes. Keep the terminal window open while using the backend. Press `Ctrl+C` in that window to stop it.
+The packaged ZIP contains the Windows executable and launcher. Keep the terminal window open while using the backend. Press `Ctrl+C` in that window to stop it.
+
+### Build from source instead
+Download the repository using **Code → Download ZIP**, extract it, install Rust, then double-click `START-FRIDAY.bat`. The first build downloads Rust dependencies and may take a few minutes.
 
 ### Start from PowerShell
 Open PowerShell in the extracted repository folder and run:
