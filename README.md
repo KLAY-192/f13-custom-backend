@@ -14,6 +14,15 @@ Not implemented or verified:
 
 The `/api/v1/auth/psn` and `/api/v1/protocol` endpoints intentionally return HTTP 501. The local account endpoint is for KLAY development/testing only.
 
+## Install on a chosen drive (Windows)
+
+1. Download the repository ZIP and extract it.
+2. Double-click `INSTALL-FRIDAY.bat`.
+3. Choose a drive letter from the list (for example, `D`).
+4. Accept the default folder (for example, `D:\\Friday`) or enter another full folder path.
+
+The installer copies Friday's project files to the selected location, keeps the SQLite database under that installation's `data` folder, and starts the local backend there. It does not install anything into Windows system folders. To start it later, open the chosen folder and double-click `START-FRIDAY.bat`.
+
 ## Run on Windows 10/11
 
 ### Requirements
