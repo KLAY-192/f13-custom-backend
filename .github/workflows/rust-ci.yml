@@ -48,3 +48,21 @@ jobs:
         run: cargo test --all-targets
       - name: Build Windows executable
         run: cargo build --release --bin ccl-server
+      - name: Package local Windows launcher
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP "Friday-Local"
+          New-Item -ItemType Directory -Force -Path $package | Out-Null
+          New-Item -ItemType Directory -Force -Path (Join-Path $package "scripts") | Out-Null
+          Copy-Item "target/release/ccl-server.exe" $package
+          Copy-Item "START-FRIDAY.bat" $package
+          Copy-Item "README.md" $package
+          Copy-Item "scripts/run-local.ps1" (Join-Path $package "scripts")
+          Compress-Archive -Path (Join-Path $package "*") -DestinationPath (Join-Path $env:RUNNER_TEMP "Friday-Local-Windows.zip") -Force
+      - name: Upload Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: Friday-Local-Windows
+          path: ${{ runner.temp }}\Friday-Local-Windows.zip
+          if-no-files-found: error
+          retention-days: 14
