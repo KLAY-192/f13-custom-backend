@@ -1090,10 +1090,8 @@ async fn load_session(
     .await?;
 
     let Some(started) = started else {
-        return Err(
-            sqlx::Error::RowNotFound
-        );
-    }
+        return Err(sqlx::Error::RowNotFound);
+    };
 
     let rows =
         sqlx::query_as::<_, (String, String, i64)>(
