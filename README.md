@@ -1,91 +1,84 @@
-# KLAY Friday the 13th Backend
+# Friday the 13th - KLAY Local Backend
 
-Rust/Axum + SQLite service containing a KLAY-local account API and a custom TCP lobby implementation.
+A Rust/Axum + SQLite **local development backend**. It is designed to run on your Windows PC without Railway or another hosting provider.
 
-## Compatibility status
+## Important compatibility status
 
-This repository is **not yet a production-compatible backend for the original Friday the 13th: The Game clients**.
-
-The custom TCP framing uses a KLAY-specific header (magic `KLAY`, version 1, big-endian message/request/payload fields) and JSON messages. There is no verified evidence here that the original PS4 or PS5 game uses this framing, message identifiers, or JSON payloads.
+This repository currently implements KLAY's own HTTP API and custom TCP protocol. It is **not a verified replacement for the original Friday the 13th: The Game backend** and does not currently establish compatibility with unmodified PS4/PS5 game clients.
 
 Not implemented or verified:
-- PlayStation Network authentication or Sony-issued identity verification.
-- Original-game matchmaking, game sessions, or game-server transport.
-- The original game's complete API/protocol.
-- DNS redirection or PlayStation client configuration.
-- Official PSN trophy unlocking or platform entitlement changes.
+- PlayStation Network authentication or Sony identity verification.
+- The original game's matchmaking, game sessions, or network protocol.
+- A patch or configuration that makes the original console game connect to this service.
+- Official PSN trophies or platform entitlements.
 
-The `/api/v1/auth/psn` and `/api/v1/protocol` routes return HTTP 501 instead of pretending to authenticate PSN users or returning fabricated protocol responses. `/api/v1/login` creates a KLAY-local account only. TCP authentication requires the matching KLAY account token issued by that endpoint.
+The `/api/v1/auth/psn` and `/api/v1/protocol` endpoints intentionally return HTTP 501. The local account endpoint is for KLAY development/testing only.
 
-## Implemented components
+## Run on Windows 10/11
 
-- HTTP health and database checks.
-- KLAY-local account creation, session validation, heartbeat, and profile lookup.
-- SQLite-backed lobby membership and ready-state operations in the custom TCP service.
-- TCP session creation and leave operations use database transactions; TCP joins enforce the 8-player capacity atomically and promote a new host when the current host leaves.
-- Transactional HTTP lobby creation and leave operations, including automatic host promotion and empty-lobby cleanup.
-- Atomic lobby-capacity enforcement for HTTP joins (maximum 8 players), plus validation of requested capacity and lobby names.
-- Authenticated HTTP lobby ready/unready endpoint with per-lobby ready-player counts, plus a host-only start endpoint that requires every member to be ready. Lobby joins and readiness changes are blocked after the lobby starts.
-- Custom offline-match records and KLAY-local achievement records. Match-start events do not unlock achievements; client-reported completion records grant only the corresponding custom achievement. These records are not independently verified by the game server and are not official platform trophies.
-- TCP frame codec regression tests.
+### Requirements
+- Windows 10 or Windows 11, 64-bit.
+- Rust toolchain (includes Cargo): https://rustup.rs/
+- Internet access for the first Cargo dependency download/build only. After dependencies are downloaded, the backend itself runs locally.
 
-These features operate within this custom protocol; they do not establish compatibility with the original game.
+### One-click start
+1. Download this repository using **Code → Download ZIP**.
+2. Extract the ZIP to a normal folder, for example `C:\\Friday-Local`.
+3. Install Rust if it is not already installed, then reopen Windows.
+4. Double-click `START-FRIDAY.bat`.
 
-## Epic Online Services (EOS)
+The first launch compiles the project and may take a few minutes. Keep the terminal window open while using the backend. Press `Ctrl+C` in that window to stop it.
 
-The planned online multiplayer layer is EOS Lobbies + EOS Sessions, with SQLite retained for KLAY-local records and the development fallback. See [docs/EOS_INTEGRATION.md](docs/EOS_INTEGRATION.md) for the architecture and delivery phases.
+### Start from PowerShell
+Open PowerShell in the extracted repository folder and run:
 
-**EOS runtime integration is not implemented yet.** The EOS SDK must also be integrated into a compatible game client. Backend configuration alone cannot make an unmodified game client use EOS.
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\scripts\run-local.ps1
+```
 
-- Lobbies are intended for party formation, discovery, readiness, and owner migration.
-- Sessions are intended to represent the actual playable match instance; dedicated servers must use Sessions.
-- EOS Connect is the planned authentication path for EOS Game Services.
-- EOS does not replace PSN authentication or establish compatibility with the original Friday the 13th client.
+## Local addresses
 
-Copy `.env.example` as a local configuration reference and fill the public Product/Sandbox/Deployment identifiers from the EOS Developer Portal. Do not commit secrets or access tokens. EOS services have no royalty or hosting fees, but this does not mean the separate game server hosting is free.
+- HTTP API: `http://127.0.0.1:8080`
+- Health check: `http://127.0.0.1:8080/health`
+- Custom TCP listener: `127.0.0.1:9000`
+- SQLite database: `data/f13.db`
 
-## Environment
+The default listeners bind to `127.0.0.1` so the service is not exposed to your home network or the public internet. No port forwarding, Railway account, or public URL is required for local testing.
 
-- `HOST` (default `0.0.0.0`)
-- `PORT` (default `8080`)
-- `DATABASE_URL` (SQLite URL; use a persistent mounted volume)
-- `TCP_HOST` (default `0.0.0.0`)
-- `TCP_PORT` (default `9000`)
-- `PUBLIC_URL` (public HTTPS URL)
-- `EOS_PRODUCT_ID`, `EOS_SANDBOX_ID`, `EOS_DEPLOYMENT_ID` (planned EOS client configuration; not consumed by the backend yet)
+The launcher sets local environment variables for the current process. It does not modify your Windows system-wide environment.
 
-Do not use an ephemeral filesystem path for the production SQLite database. Configure a persistent volume and point `DATABASE_URL` at its mounted path. Back up the database before deployments or migrations.
+## Local API smoke test
 
-## Local checks
+With the server running, open a second PowerShell window:
 
-```bash
+```powershell
+Invoke-RestMethod http://127.0.0.1:8080/health
+```
+
+A healthy response should report `status: ok` and `database: connected`.
+
+Create a KLAY test account:
+
+```powershell
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8080/api/v1/login -ContentType "application/json" -Body '{"display_name":"LocalPlayer"}'
+```
+
+## Build and test manually
+
+```powershell
 cargo fmt --all -- --check
 cargo check --all-targets
 cargo test --all-targets
+cargo build --release --bin ccl-server
 ```
 
-The HTTP service and custom TCP listener run as separate listeners in the same process. Hosting providers must support inbound TCP connections and expose the configured TCP port; an HTTPS web domain alone is insufficient.
+The executable is created at `target\\release\\ccl-server.exe`.
 
-## API overview
+## Data and backups
 
-- `GET /`
-- `GET /health`
-- `GET /api/v1/database/status`
-- `GET /api/v1/database_check`
-- `POST /api/v1/login` — KLAY-local account only
-- `POST /api/v1/session/heartbeat`
-- `POST /api/v1/session/validate`
-- `GET /api/v1/profiles/me`
-- `GET /api/v1/lobbies`
-- `POST /api/v1/lobbies/create`
-- `GET /api/v1/lobbies/:lobby_id`
-- `POST /api/v1/lobbies/:lobby_id/join`
-- `POST /api/v1/lobbies/:lobby_id/ready` — authenticated ready/unready state
-- `POST /api/v1/lobbies/:lobby_id/start` — host-only start; all members must be ready
-- `POST /api/v1/lobbies/:lobby_id/leave`
+The local SQLite file is stored in `data/f13.db`. Back it up before replacing or deleting the extracted project folder. The `data` directory is ignored by Git and should not be uploaded to the repository.
 
-A successful build, health check, or TCP socket connection proves only that the service is running. It does not prove that a PS4/PS5 game client can authenticate or join a match. Do not advertise console compatibility until protocol behavior is established from legitimate client/server traces and tested on target game versions.
+## Network access from another device
 
-## License
-
-MIT
+The default is local-only. Do not change the listeners to `0.0.0.0` or open router ports unless you have a specific, secured LAN testing requirement. Local operation does not by itself make the original console game compatible with this custom protocol.
