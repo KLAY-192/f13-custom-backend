@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#090909"><title>KLAY CONTROL</title>
+<style>
+:root{color-scheme:dark;--bg:#080808;--panel:#111;--line:#252525;--muted:#929292;--white:#f4f4f4;--green:#a5e6c1;--red:#ff9b9b}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#252525 0,transparent 48%),var(--bg);color:var(--white);font:15px/1.5 Inter,Segoe UI,system-ui,sans-serif;min-height:100vh}
+.wrap{max-width:1180px;margin:auto;padding:28px 22px 48px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;border-bottom:1px solid var(--line);padding-bottom:22px}.brand{font-size:22px;font-weight:800;letter-spacing:.16em}.sub{color:var(--muted);font-size:11px;letter-spacing:.18em}.pill{border:1px solid var(--line);border-radius:99px;padding:7px 12px;color:var(--muted);font-size:12px}
+.hero{padding:42px 0 28px}.hero h1{font-size:clamp(30px,5vw,52px);line-height:1.05;margin:8px 0 12px;letter-spacing:-.04em}.hero p{color:var(--muted);max-width:650px;margin:0}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.card{background:linear-gradient(145deg,#151515,#0e0e0e);border:1px solid var(--line);border-radius:18px;padding:20px;min-height:174px;box-shadow:0 18px 60px #0005}.cardhead{display:flex;align-items:center;justify-content:space-between;gap:10px}.service{display:flex;align-items:center;gap:12px}.ico{width:42px;height:42px;border:1px solid #343434;border-radius:13px;display:grid;place-items:center;font-size:20px;background:#191919}.name{font-weight:700}.desc{color:var(--muted);font-size:12px}.status{font-size:11px;border:1px solid var(--line);padding:5px 9px;border-radius:99px;color:var(--muted)}.status.ok{color:var(--green);border-color:#315744}.status.bad{color:var(--red);border-color:#603333}.metric{font-size:26px;font-weight:700;margin-top:22px}.metric small{font-size:12px;color:var(--muted);font-weight:400}.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}.btn{border:1px solid #393939;background:#171717;color:#fff;border-radius:10px;padding:10px 14px;cursor:pointer;text-decoration:none;font:inherit;font-size:13px}.btn:hover{background:#242424}.section{margin-top:26px}.section h2{font-size:14px;letter-spacing:.12em;color:#bbb}.settings{display:grid;grid-template-columns:1fr 1fr;gap:12px}.field{display:flex;flex-direction:column;gap:6px;color:var(--muted);font-size:12px}.field input{width:100%;background:#101010;border:1px solid var(--line);border-radius:10px;padding:11px;color:white;font:inherit}.note{margin-top:18px;color:var(--muted);font-size:12px;border-left:2px solid #777;padding:10px 14px;background:#101010}.foot{margin-top:34px;color:#666;font-size:11px;text-align:center}
+@media(max-width:680px){.wrap{padding:18px 14px 34px}.grid,.settings{grid-template-columns:1fr}.hero{padding:32px 0 22px}.card{min-height:150px}}
+</style></head>
+<body><main class="wrap">
+<header class="top"><div><div class="brand">KLAY CONTROL</div><div class="sub">PRIVATE SERVER • CONTROL CENTER</div></div><div class="pill" id="clock">LOCAL DASHBOARD</div></header>
+<section class="hero"><div class="sub">YOUR DEVICES. YOUR SERVICES.</div><h1>One place.<br>Every service.</h1><p>Monitor KLAY AI and Friday Custom Backend from one private control panel. This panel reports service health; it does not expose administrative controls to the public internet.</p></section>
+<section class="grid">
+<article class="card"><div class="cardhead"><div class="service"><div class="ico">✧</div><div><div class="name">KLAY AI</div><div class="desc">Ollama local model engine</div></div></div><span class="status" id="ai-status">Checking</span></div><div class="metric" id="ai-metric">— <small>models available</small></div><div class="actions"><a class="btn" href="http://127.0.0.1:8080" target="_blank" rel="noreferrer">Open AI Chat</a><button class="btn" onclick="checkAI()">Refresh</button></div></article>
+<article class="card"><div class="cardhead"><div class="service"><div class="ico">◈</div><div><div class="name">FRIDAY SERVER</div><div class="desc">Rust / Axum custom backend</div></div></div><span class="status" id="f13-status">Checking</span></div><div class="metric" id="f13-metric">— <small>backend version</small></div><div class="actions"><a class="btn" id="f13-open" href="http://127.0.0.1:8080/health" target="_blank" rel="noreferrer">Open health check</a><button class="btn" onclick="checkFriday()">Refresh</button></div></article>
+</section>
+<section class="section"><h2>CONNECTION SETTINGS</h2><div class="settings"><label class="field">Ollama address<input id="ollama-url" value="http://127.0.0.1:11434"></label><label class="field">Friday backend health URL<input id="friday-url" value="http://127.0.0.1:8080/health"></label></div><div class="actions"><button class="btn" onclick="saveSettings()">Save on this page</button><button class="btn" onclick="checkAll()">Check all services</button></div></section>
+<div class="note">Security: keep this dashboard and its services on your private device network (for example, Tailscale). Do not port-forward Ollama, this dashboard, or the Friday admin surface directly to the public internet. Friday's existing custom protocol is not verified as compatible with the original PS4/PS5 game protocol.</div>
+<div class="foot">KLAY CONTROL • LOCAL-FIRST • STATUS MONITORING</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function setStatus(id,ok,label){const e=$(id);e.textContent=label;e.className='status '+(ok?'ok':'bad')}
+async function checkAI(){const base=$('ollama-url').value.replace(/\/$/,'');try{const r=await fetch(base+'/api/tags',{signal:AbortSignal.timeout(4500)});if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();const n=(d.models||[]).length;$('ai-metric').innerHTML=n+' <small>models available</small>';setStatus('ai-status',true,'ONLINE')}catch(e){$('ai-metric').innerHTML='Unavailable <small>start Ollama</small>';setStatus('ai-status',false,'OFFLINE')}}
+async function checkFriday(){const url=$('friday-url').value;try{const r=await fetch(url,{signal:AbortSignal.timeout(4500)});if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();$('f13-metric').innerHTML=(d.version||'Healthy')+' <small>backend version</small>';setStatus('f13-status',d.status==='ok'||d.status==='online','ONLINE')}catch(e){$('f13-metric').innerHTML='Unavailable <small>start backend</small>';setStatus('f13-status',false,'OFFLINE')}}
+function checkAll(){checkAI();checkFriday()}
+function saveSettings(){localStorage.setItem('klay-ollama-url',$('ollama-url').value);localStorage.setItem('klay-friday-url',$('friday-url').value);checkAll()}
+$('ollama-url').value=localStorage.getItem('klay-ollama-url')||$('ollama-url').value;
+$('friday-url').value=localStorage.getItem('klay-friday-url')||$('friday-url').value;
+$('clock').textContent=new Date().toLocaleString();checkAll();
+</script></body></html>
